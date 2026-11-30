@@ -26,15 +26,13 @@ public class FlightFileRepository {
                 flight.getGate().getGateId(),
                 flight.getGate().getAirport(),
                 flight.getGate().getTerminal(),
-                flight.getStatus()
-        );
+                flight.getStatus());
 
         Files.writeString(
                 filePath,
                 record + System.lineSeparator(),
                 StandardOpenOption.CREATE,
-                StandardOpenOption.APPEND
-        );
+                StandardOpenOption.APPEND);
     }
 
     public List<Flight> findAll() throws IOException {
@@ -56,52 +54,53 @@ public class FlightFileRepository {
             Gate gate = new Gate(
                     fields[8],
                     fields[9],
-                    fields[10]
-            );
+                    fields[10]);
 
-            Flight flight = new Flight(
-                    fields[0],
-                    fields[1],
-                    fields[2],
-                    fields[3],
-                    fields[4],
-                    LocalDateTime.parse(fields[5]),
-                    LocalDateTime.parse(fields[6]),
-                    fields[7],
-                    gate,
-                    fields[11]
-            );
+            FlightBuilder builder = new FlightBuilder();
+
+            builder.setFlightId(fields[0]);
+            builder.setFlightNumber(fields[1]);
+            builder.setAirline(fields[2]);
+            builder.setOrigin(fields[3]);
+            builder.setDestination(fields[4]);
+            builder.setDepartureTime(LocalDateTime.parse(fields[5]));
+            builder.setArrivalTime(LocalDateTime.parse(fields[6]));
+            builder.setAircraftTailNumber(fields[7]);
+            builder.setGate(gate);
+            builder.setStatus(fields[11]);
+
+            Flight flight = builder.getResult();
 
             flights.add(flight);
         }
 
         return flights;
     }
-    
+
     public void update(Flight updatedFlight) throws IOException {
         List<Flight> flights = findAll();
-        
+
         boolean found = false;
-        
+
         for (int i = 0; i < flights.size(); i++) {
             if (flights.get(i).getFlightId()
                     .equalsIgnoreCase(updatedFlight.getFlightId())) {
-                    
+
                 flights.set(i, updatedFlight);
                 found = true;
-                break;        
+                break;
             }
         }
-        
+
         if (!found) {
             throw new IllegalArgumentException("Flight not found.");
         }
-        
+
         List<String> lines = new ArrayList<>();
-        
-        for (Flight flight: flights) {
+
+        for (Flight flight : flights) {
             Gate gate = flight.getGate();
-            
+
             String line = String.join("|",
                     flight.getFlightId(),
                     flight.getFlightNumber(),
@@ -114,11 +113,10 @@ public class FlightFileRepository {
                     gate.getGateId(),
                     gate.getAirport(),
                     gate.getTerminal(),
-                    flight.getStatus()
-             );
-             
-             lines.add(line);
+                    flight.getStatus());
+
+            lines.add(line);
         }
-        Files.write(filePath, lines, StandardCharsets.UTF_8);    
+        Files.write(filePath, lines, StandardCharsets.UTF_8);
     }
 }
