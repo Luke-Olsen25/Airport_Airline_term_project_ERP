@@ -13,12 +13,11 @@ import erp.AircraftManagement.IAircraftRepository;
 public class FlightManagementService {
 
     private final FlightFileRepository repository;
-    
+
     private final IAircraftRepository aircraftRepository;
-    
-    private static final DateTimeFormatter DATE_FORMAT =
-            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
-            
+
+    private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+
     public FlightManagementService(FlightFileRepository repository, IAircraftRepository aircraftRepository) {
         this.repository = repository;
         this.aircraftRepository = aircraftRepository;
@@ -65,16 +64,19 @@ public class FlightManagementService {
 
             Gate gate = new Gate(gateId, gateAirport, terminal);
 
-            Flight flight = new Flight(
-                    flightId,
-                    flightNumber,
-                    airline,
-                    origin,
-                    destination,
-                    departureTime,
-                    arrivalTime,
-                    aircraftId,
-                    gate);
+            FlightBuilder builder = new FlightBuilder();
+
+            builder.setFlightId(flightId);
+            builder.setFlightNumber(flightNumber);
+            builder.setAirline(airline);
+            builder.setOrigin(origin);
+            builder.setDestination(destination);
+            builder.setDepartureTime(departureTime);
+            builder.setArrivalTime(arrivalTime);
+            builder.setAircraftTailNumber(aircraftId);
+            builder.setGate(gate);
+
+            Flight flight = builder.getResult();
 
             System.out.print("\nSchedule this flight? (Y/N): ");
 
@@ -183,17 +185,20 @@ public class FlightManagementService {
 
             Gate gate = new Gate(gateId, gateAirport, terminal);
 
-            Flight updatedFlight = new Flight(
-                    existing.getFlightId(),
-                    flightNumber,
-                    airline,
-                    origin,
-                    destination,
-                    departureTime,
-                    arrivalTime,
-                    aircraftId,
-                    gate,
-                    status);
+            FlightBuilder builder = new FlightBuilder();
+
+            builder.setFlightId(existing.getFlightId());
+            builder.setFlightNumber(flightNumber);
+            builder.setAirline(airline);
+            builder.setOrigin(origin);
+            builder.setDestination(destination);
+            builder.setDepartureTime(departureTime);
+            builder.setArrivalTime(arrivalTime);
+            builder.setAircraftTailNumber(aircraftId);
+            builder.setGate(gate);
+            builder.setStatus(status);
+
+            Flight updatedFlight = builder.getResult();
 
             // 6. Confirm and update.
             System.out.print("\nConfirm flight update? (Y/N): ");
@@ -220,7 +225,7 @@ public class FlightManagementService {
     public void scheduleFlight(Flight flight) throws IOException {
         validateFlight(flight);
         validateAircraftAvailability(flight.getAircraftTailNumber());
-        
+
         List<Flight> existingFlights = repository.findAll();
 
         for (Flight existing : existingFlights) {
@@ -319,19 +324,18 @@ public class FlightManagementService {
                     "Arrival time must be after departure time.");
         }
     }
-    
+
     private void validateAircraftAvailability(String tailNumber) {
         Aircraft aircraft = aircraftRepository.findByTailNumber(tailNumber)
-                .orElseThrow(() ->
-                        new IllegalArgumentException(
-                            "Aircraft " + tailNumber + " is not registered."));
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Aircraft " + tailNumber + " is not registered."));
         if (aircraft.getStatus() != AircraftStatus.ACTIVE) {
             throw new IllegalArgumentException(
                     "Aircraft " + tailNumber + " is unavailable. Status: "
                             + aircraft.getStatus());
         }
     }
-    
+
     private boolean overlaps(Flight a, Flight b) {
         return a.getDepartureTime().isBefore(b.getArrivalTime())
                 && b.getDepartureTime().isBefore(a.getArrivalTime());
