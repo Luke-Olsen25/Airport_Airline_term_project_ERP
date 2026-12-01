@@ -4,6 +4,7 @@ import erp.AircraftManagement.AircraftFileRepository;
 import erp.AircraftManagement.AircraftManagementService;
 import erp.AircraftManagement.MaintenanceFileRepository;
 import erp.AircraftManagement.MaintenanceService;
+import erp.AircraftManagement.ScheduledFlightFileAdapter;
 import erp.FlightManagement.FlightManagementService;
 import erp.HumanResources.EmployeeFileRepository;
 import erp.HumanResources.HumanResourcesService;
@@ -20,7 +21,7 @@ public class terminal_ui {
     private static AircraftManagementService aircraftService = new AircraftManagementService(aircraftRepository);
 
     private static MaintenanceService maintenanceService = new MaintenanceService(new MaintenanceFileRepository(),
-            aircraftRepository);
+            aircraftRepository, new ScheduledFlightFileAdapter());
 
     private static HumanResourcesService hrService = new HumanResourcesService(new EmployeeFileRepository());
 
