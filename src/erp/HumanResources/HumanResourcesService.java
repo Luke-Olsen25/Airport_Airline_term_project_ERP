@@ -1,25 +1,22 @@
 package erp.HumanResources;
 
+import erp.HumanResources.Strategy.AssignmentStrategy;
+import erp.HumanResources.Strategy.FlightAssignmentStrategy;
+import erp.HumanResources.Strategy.GateAssignmentStrategy;
+
 import java.util.ArrayList;
-import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Random;
 import java.util.Scanner;
-import java.util.Set;
 
 public class HumanResourcesService {
     private static final Random RANDOM = new Random();
-    // Roles that are eligable for lfights
-    private static final Set<EmployeeRole> FLIGHT_ROLES = EnumSet.of(
-            EmployeeRole.PILOT, EmployeeRole.CO_PILOT,
-            EmployeeRole.FLIGHT_ATTENDANT, EmployeeRole.MAINTENANCE_TECHNICIAN);
-    // Roles that are eligable for a gate
-    private static final Set<EmployeeRole> GATE_ROLES = EnumSet.of(EmployeeRole.GATE_AGENT);
 
     private IEmployeeRepository repository;
-    private IFlightScheduleLookup flightSchedule;
-    private IGateLookup gateLookup;
+    // Each strategy supplies the eligible roles, valid IDs and wording for one kind of assignment
+    private AssignmentStrategy flightAssignment;
+    private AssignmentStrategy gateAssignment;
 
     public HumanResourcesService(IEmployeeRepository repository) {
         this(repository, new FlightScheduleLookup(), new GateLookup());
@@ -28,8 +25,8 @@ public class HumanResourcesService {
     public HumanResourcesService(IEmployeeRepository repository, IFlightScheduleLookup flightSchedule,
                                  IGateLookup gateLookup) {
         this.repository = repository;
-        this.flightSchedule = flightSchedule;
-        this.gateLookup = gateLookup;
+        this.flightAssignment = new FlightAssignmentStrategy(flightSchedule);
+        this.gateAssignment = new GateAssignmentStrategy(gateLookup);
         this.repository.initializeStorage();
     }
 
@@ -103,15 +100,11 @@ public class HumanResourcesService {
     }
 
     public void handleAssignFlight(Scanner scanner) {
-        handleAssignment(scanner, "FLIGHT", FLIGHT_ROLES,
-                "No active pilots, co-pilots, flight attendants, or maintenance technicians found.",
-                flightSchedule.getScheduledFlightIds(), "Scheduled Flights");
+        handleAssignment(scanner, flightAssignment);
     }
 
     public void handleAssignGate(Scanner scanner) {
-        handleAssignment(scanner, "GATE", GATE_ROLES,
-                "No active gate agents found.",
-                gateLookup.getGateIds(), "Gates");
+        handleAssignment(scanner, gateAssignment);
     }
 
     /**
@@ -120,8 +113,7 @@ public class HumanResourcesService {
      * @throws IllegalArgumentException if any business rule is broken
      */
     public boolean assignEmployeeToFlight(String employeeId, String flightId) throws IllegalArgumentException {
-        return assign(employeeId, flightId, FLIGHT_ROLES, "flight",
-                flightSchedule.getScheduledFlightIds(), "scheduled flight");
+        return assign(employeeId, flightId, flightAssignment);
     }
 
     /**
@@ -130,19 +122,19 @@ public class HumanResourcesService {
      * @throws IllegalArgumentException if any business rule is broken
      */
     public boolean assignEmployeeToGate(String employeeId, String gateId) throws IllegalArgumentException {
-        return assign(employeeId, gateId, GATE_ROLES, "gate", gateLookup.getGateIds(), "gate");
+        return assign(employeeId, gateId, gateAssignment);
     }
 
-    // Shared prompts for assigning a flight or a gate. 'kind' is FLIGHT or GATE.
-    private void handleAssignment(Scanner scanner, String kind, Set<EmployeeRole> roles, String noEmployeesMessage,
-                                  List<String> validIds, String validIdsLabel) {
-        String noun = kind.toLowerCase();
-        String title = kind.charAt(0) + noun.substring(1);
-        System.out.println("\n--- ASSIGN EMPLOYEE TO " + kind + " ---");
+    // Shared prompts for every kind of assignment; the strategy supplies what differs at runtime
+    private void handleAssignment(Scanner scanner, AssignmentStrategy strategy) {
+        String noun = strategy.getTargetName();
+        String title = Character.toUpperCase(noun.charAt(0)) + noun.substring(1);
+        String validIdsLabel = strategy.getTargetListLabel();
+        System.out.println("\n--- ASSIGN EMPLOYEE TO " + noun.toUpperCase() + " ---");
 
-        List<Employee> eligible = getEligibleEmployees(roles);
+        List<Employee> eligible = getEligibleEmployees(strategy);
         if (eligible.isEmpty()) {
-            System.out.println(noEmployeesMessage);
+            System.out.println(strategy.getNoEmployeesMessage());
             System.out.print("\nPress Enter to return to Main Menu...");
             scanner.nextLine();
             return;
@@ -159,6 +151,7 @@ public class HumanResourcesService {
         System.out.print("\nEnter Employee ID (e.g., " + eligible.get(0).getEmployeeID() + "): ");
         String employeeId = scanner.nextLine();
 
+        List<String> validIds = strategy.getValidTargetIds();
         if (validIds.isEmpty()) {
             System.out.println("\n[ABORTED] No " + validIdsLabel.toLowerCase() + " found.");
             System.out.print("\nPress Enter to return to Main Menu...");
@@ -170,9 +163,7 @@ public class HumanResourcesService {
         String targetId = scanner.nextLine();
 
         try {
-            boolean saved = kind.equals("FLIGHT")
-                    ? assignEmployeeToFlight(employeeId, targetId)
-                    : assignEmployeeToGate(employeeId, targetId);
+            boolean saved = assign(employeeId, targetId, strategy);
             if (saved) {
                 System.out.println("\n[SUCCESS] Employee " + employeeId.trim().toUpperCase()
                         + " assigned to " + noun + " " + targetId.trim() + ".");
@@ -188,8 +179,9 @@ public class HumanResourcesService {
     }
 
     // Shared rules: employee exists, is active, has an eligible role, the target exists, and isn't already assigned
-    private boolean assign(String employeeId, String targetId, Set<EmployeeRole> roles, String noun,
-                           List<String> validIds, String validIdsNoun) throws IllegalArgumentException {
+    private boolean assign(String employeeId, String targetId, AssignmentStrategy strategy)
+            throws IllegalArgumentException {
+        String noun = strategy.getTargetName();
         Employee employee = repository.findById(employeeId)
                 .orElseThrow(() -> new IllegalArgumentException("No employee found with ID (" + employeeId + ")."));
 
@@ -198,12 +190,13 @@ public class HumanResourcesService {
                     + " is not active (" + employee.getStatus() + ").");
         }
 
-        if (!roles.contains(employee.getRole())) {
+        if (!strategy.isEligible(employee.getRole())) {
             throw new IllegalArgumentException(employee.getRole() + " employees cannot be assigned to " + noun + "s.");
         }
 
-        String matchedId = findMatchingId(targetId, validIds)
-                .orElseThrow(() -> new IllegalArgumentException("No " + validIdsNoun + " found with ID (" + targetId + ")."));
+        String matchedId = findMatchingId(targetId, strategy.getValidTargetIds())
+                .orElseThrow(() -> new IllegalArgumentException("No " + strategy.getTargetDescription()
+                        + " found with ID (" + targetId + ")."));
 
         for (String assigned : employee.getAssignments()) {
             if (assigned.equalsIgnoreCase(matchedId)) {
@@ -216,13 +209,13 @@ public class HumanResourcesService {
         return repository.update(employee);
     }
 
-    // Active employees whose role is in the given set
-    private List<Employee> getEligibleEmployees(Set<EmployeeRole> roles) {
+    // Active employees whose role the strategy accepts
+    private List<Employee> getEligibleEmployees(AssignmentStrategy strategy) {
         List<Employee> eligible = new ArrayList<>();
         for (String record : repository.getAllEmployeeRecords()) {
             try {
                 Employee e = Employee.fromText(record);
-                if (e.getStatus() == EmployeeStatus.ACTIVE && roles.contains(e.getRole())) {
+                if (e.getStatus() == EmployeeStatus.ACTIVE && strategy.isEligible(e.getRole())) {
                     eligible.add(e);
                 }
             } catch (IllegalArgumentException ex) {
