@@ -1,5 +1,12 @@
 package erp.AirportOperations;
 
+import erp.AirportOperations.validation.DifferentGateHandler;
+import erp.AirportOperations.validation.FlightAssignedHandler;
+import erp.AirportOperations.validation.FlightIdPresentHandler;
+import erp.AirportOperations.validation.GateAvailableHandler;
+import erp.AirportOperations.validation.GateUpdateHandler;
+import erp.AirportOperations.validation.GateUpdateRequest;
+import erp.AirportOperations.validation.ValidGateHandler;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -31,9 +38,21 @@ public class GateAssignmentService {
     }
 
     private final IGateAssignmentRepository repository;
+    private final GateUpdateHandler updateValidation;
 
     public GateAssignmentService(IGateAssignmentRepository repository) {
         this.repository = repository;
+        this.updateValidation = buildUpdateValidationChain();
+    }
+
+    /** Chain of Responsibility: the order of the handlers is the order of the checks. */
+    private static GateUpdateHandler buildUpdateValidationChain() {
+        GateUpdateHandler first = new FlightIdPresentHandler();
+        first.setNext(new FlightAssignedHandler())
+                .setNext(new ValidGateHandler(VALID_GATES))
+                .setNext(new DifferentGateHandler())
+                .setNext(new GateAvailableHandler());
+        return first;
     }
 
     public List<String> getValidGates() {
@@ -94,25 +113,7 @@ public class GateAssignmentService {
 
     /** Iteration 2: checks a reassignment without changing anything. Returns OK if allowed. */
     public GateResult validateUpdate(String flightId, String newGate) {
-        if (flightId == null || flightId.isEmpty()) {
-            return GateResult.EMPTY_FLIGHT;
-        }
-        Optional<GateAssignment> current = findByFlight(flightId);
-        if (!current.isPresent()) {
-            return GateResult.FLIGHT_NOT_ASSIGNED;
-        }
-        if (!isValidGate(newGate)) {
-            return GateResult.INVALID_GATE;
-        }
-        if (current.get().getGateId().equalsIgnoreCase(newGate)) {
-            return GateResult.SAME_GATE;
-        }
-        for (GateAssignment a : repository.findAll()) {
-            if (a.getGateId().equalsIgnoreCase(newGate)) {
-                return GateResult.GATE_OCCUPIED;
-            }
-        }
-        return GateResult.OK;
+        return updateValidation.handle(new GateUpdateRequest(flightId, newGate, repository));
     }
 
     /**
