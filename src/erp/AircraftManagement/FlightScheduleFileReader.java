@@ -8,6 +8,11 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
 
+/**
+ * Adapter Pattern: Adaptee Implementation
+ * Encapsulates all low-level reading and pipe-delimited ('|') parsing of scheduled_flights.txt.
+ * Its incompatible return type (List<String>) is adapted by ScheduledFlightFileAdapter.
+ */
 public class FlightScheduleFileReader implements IFlightScheduleReader {
     private static final String DEFAULT_FLIGHTS_FILE = "src/data/scheduled_flights.txt";
     private static final int FLIGHT_ID_INDEX = 0;
@@ -37,6 +42,7 @@ public class FlightScheduleFileReader implements IFlightScheduleReader {
                     continue;
                 }
 
+                // Pipe-delimited format details are isolated exclusively inside this Adaptee
                 String[] data = line.split("\\|", -1);
                 if (data.length <= STATUS_INDEX) {
                     continue;

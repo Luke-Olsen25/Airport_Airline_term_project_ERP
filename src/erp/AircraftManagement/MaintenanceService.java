@@ -4,14 +4,22 @@ import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.Scanner;
 
+/**
+ * Adapter Pattern: Client
+ * Depends only on the Target interface (IFlightScheduleChecker), remaining completely decoupled
+ * from FlightScheduleFileReader and the pipe-delimited format of scheduled_flights.txt.
+ */
 public class MaintenanceService {
     private final IMaintenanceRepository maintenanceRepository;
-
     private final IAircraftRepository aircraftRepository;
+
+    // Adapter Pattern: Target Interface
     private final IFlightScheduleChecker flightScheduleChecker;
 
+    // Adapter Pattern: Dependency Injection
+    // Receives any implementation of IFlightScheduleChecker
     public MaintenanceService(IMaintenanceRepository maintenanceRepository, IAircraftRepository aircraftRepository,
-            IFlightScheduleChecker flightScheduleChecker) {
+                              IFlightScheduleChecker flightScheduleChecker) {
         this.maintenanceRepository = maintenanceRepository;
         this.aircraftRepository = aircraftRepository;
         this.flightScheduleChecker = flightScheduleChecker;
@@ -33,6 +41,7 @@ public class MaintenanceService {
             throw new IllegalStateException("Aircraft " + tailNumber + " already has open maintenance scheduled.");
         }
 
+        // Calls the Target interface method without knowing how or where flight schedules are stored.
         if (flightScheduleChecker.hasActiveFlight(tailNumber)) {
             throw new FlightConflictException("Aircraft " + tailNumber
                     + " is assigned to an active flight. Maintenance cannot be scheduled.");
