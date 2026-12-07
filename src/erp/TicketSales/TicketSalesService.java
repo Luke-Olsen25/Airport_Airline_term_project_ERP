@@ -6,20 +6,25 @@ import java.util.List;
 
 /**
  * Use case controller for Ticket Sales (Purchase Ticket, Cancel Booking).
- * Receives each system operation from TicketSalesTerminal and delegates to the domain objects.
+ * Receives each system operation from TicketSalesTerminal and starts it on one component.
+ * Mediator pattern: the client. It builds the TicketDeskMediator and its components; what
+ * happens after a payment or a cancellation is coordinated by the mediator, not here.
  */
 public class TicketSalesService {
     private final FlightCatalog catalog;
-    private final ITicketRepository ticketRepository;
+    private final TicketLedger ledger;
+    private final SeatInventory seatInventory;
+    private final TicketDeskMediator mediator;
     private TicketSale currentSale;
     private Ticket bookingToCancel;
-    private Flight flightOfBooking;
 
     public TicketSalesService(IFlightRepository flightRepository, ITicketRepository ticketRepository) {
         flightRepository.initializeStorage();
         ticketRepository.initializeStorage();
         this.catalog = new FlightCatalog(flightRepository);
-        this.ticketRepository = ticketRepository;
+        this.ledger = new TicketLedger(ticketRepository);
+        this.seatInventory = new SeatInventory(catalog);
+        this.mediator = new TicketDeskMediator(ledger, seatInventory);
     }
 
     // ---------------------------------------------------------------- Purchase Ticket
@@ -43,6 +48,7 @@ public class TicketSalesService {
             throw new IllegalStateException("Flight " + flight.getFlightNumber() + " is sold out.");
         }
         currentSale = new TicketSale(flight);
+        mediator.register(currentSale);
         return flight.getAvailableSeats();
     }
 
@@ -61,14 +67,15 @@ public class TicketSalesService {
         currentSale.setPassenger(p);
     }
 
-    /** System operation: makePayment(method, amount). Issues and stores the ticket. */
+    /**
+     * System operation: makePayment(method, amount).
+     * The sale reports PAYMENT_ACCEPTED; the mediator then has the ledger issue the ticket
+     * and the seat inventory sell the seat.
+     */
     public Ticket makePayment(PaymentMethod method, double amountTendered) {
         requireSale();
         currentSale.makePayment(method, amountTendered);
-        String number = ticketRepository.nextTicketNumber();
-        Ticket ticket = currentSale.issueTicket(number);
-        catalog.saveSeatChanges();
-        ticketRepository.save(ticket);
+        Ticket ticket = currentSale.getTicket();
         currentSale = null;
         return ticket;
     }
@@ -86,7 +93,7 @@ public class TicketSalesService {
      */
     public Ticket findBooking(String ticketNumber) {
         catalog.reload();
-        Ticket ticket = ticketRepository.findByNumber(ticketNumber);
+        Ticket ticket = ledger.find(ticketNumber);
         if (ticket == null) {
             throw new IllegalArgumentException("No ticket with number " + ticketNumber + ".");
         }
@@ -103,37 +110,26 @@ public class TicketSalesService {
                     + " has already departed. The booking can no longer be cancelled.");
         }
         bookingToCancel = ticket;
-        flightOfBooking = flight;
         return ticket;
     }
 
     /**
-     * System operation 2: confirmCancellation(). Marks the ticket CANCELLED and puts its seat
-     * back on sale. Returns true if a seat was released (false if the flight is no longer
-     * on the schedule).
+     * System operation 2: confirmCancellation().
+     * The ledger cancels the ticket and reports TICKET_CANCELLED; the mediator then has the
+     * seat inventory put the seat back on sale. Returns true if a seat was released (false
+     * if the flight is no longer on the schedule).
      */
     public boolean confirmCancellation() {
         if (bookingToCancel == null) throw new IllegalStateException("Find a booking first.");
-        bookingToCancel.cancel(LocalDateTime.now());
-        String seatNumber = bookingToCancel.getSeatNumber();
-        boolean seatReleased = false;
-        if (flightOfBooking != null) {
-            Seat seat = flightOfBooking.getSeat(seatNumber);
-            if (seat != null && !seat.isAvailable()) {
-                seat.release();
-                catalog.saveSeatChanges();
-                seatReleased = true;
-            }
-        }
-        ticketRepository.update(bookingToCancel);
+        boolean seatWillBeReleased = seatInventory.isSeatHeld(bookingToCancel);
+        ledger.cancel(bookingToCancel);
         abandonCancellation();
-        return seatReleased;
+        return seatWillBeReleased;
     }
 
     /** The agent declined to cancel; nothing is changed. */
     public void abandonCancellation() {
         bookingToCancel = null;
-        flightOfBooking = null;
     }
 
     private void requireSale() {
