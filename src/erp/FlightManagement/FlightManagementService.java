@@ -7,7 +7,6 @@ import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Scanner;
 import erp.AircraftManagement.Aircraft;
-import erp.AircraftManagement.AircraftStatus;
 import erp.AircraftManagement.IAircraftRepository;
 
 public class FlightManagementService {
@@ -329,7 +328,8 @@ public class FlightManagementService {
         Aircraft aircraft = aircraftRepository.findByTailNumber(tailNumber)
                 .orElseThrow(() -> new IllegalArgumentException(
                         "Aircraft " + tailNumber + " is not registered."));
-        if (aircraft.getStatus() != AircraftStatus.ACTIVE) {
+        // State Pattern: the aircraft's current state decides if it can fly.
+        if (!aircraft.isAvailableForFlight()) {
             throw new IllegalArgumentException(
                     "Aircraft " + tailNumber + " is unavailable. Status: "
                             + aircraft.getStatus());
