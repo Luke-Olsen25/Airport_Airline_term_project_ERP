@@ -1,5 +1,6 @@
 package erp.AircraftManagement;
 
+import erp.AircraftManagement.state.AircraftState;
 import java.time.LocalDate;
 import java.time.format.DateTimeParseException;
 import java.util.Scanner;
@@ -8,6 +9,10 @@ import java.util.Scanner;
  * Adapter Pattern: Client
  * Depends only on the Target interface (IFlightScheduleChecker), remaining completely decoupled
  * from FlightScheduleFileReader and the pipe-delimited format of scheduled_flights.txt.
+ *
+ * State Pattern: Client
+ * Asks the Aircraft (Context) to startMaintenance()/completeMaintenance() and lets its
+ * current AircraftState decide what happens, instead of checking AircraftStatus values.
  */
 public class MaintenanceService {
     private final IMaintenanceRepository maintenanceRepository;
@@ -34,9 +39,11 @@ public class MaintenanceService {
         Aircraft aircraft = aircraftRepository.findByTailNumber(tailNumber)
                 .orElseThrow(() -> new IllegalArgumentException("Aircraft " + tailNumber + " is not registered."));
 
-        if (aircraft.getStatus() == AircraftStatus.RETIRED) {
-            throw new IllegalStateException("Aircraft " + tailNumber + " is RETIRED and cannot be maintained.");
-        }
+        // State Pattern: the aircraft's current state decides whether it can enter maintenance
+        // (RetiredState throws). The change is in memory only until updateAircraft() below.
+        AircraftState previousState = aircraft.getState();
+        aircraft.startMaintenance();
+
         if (maintenanceRepository.findScheduledByTailNumber(tailNumber).isPresent()) {
             throw new IllegalStateException("Aircraft " + tailNumber + " already has open maintenance scheduled.");
         }
@@ -47,8 +54,6 @@ public class MaintenanceService {
                     + " is assigned to an active flight. Maintenance cannot be scheduled.");
         }
 
-        AircraftStatus previousStatus = aircraft.getStatus();
-        aircraft.setStatus(AircraftStatus.IN_MAINTENANCE);
         if (!aircraftRepository.updateAircraft(aircraft)) {
             throw new IllegalStateException("Failed to update aircraft status in storage.");
         }
@@ -56,7 +61,7 @@ public class MaintenanceService {
         MaintenanceRecord record = new MaintenanceRecord(tailNumber, type, startDate, description);
         if (!maintenanceRepository.save(record)) {
             // Roll back so the two files stay consistent
-            aircraft.setStatus(previousStatus);
+            aircraft.changeState(previousState);
             aircraftRepository.updateAircraft(aircraft);
             throw new IllegalStateException("Failed to write maintenance log. Aircraft status rolled back.");
         }
@@ -70,15 +75,16 @@ public class MaintenanceService {
         MaintenanceRecord record = maintenanceRepository.findScheduledByTailNumber(tailNumber)
                 .orElseThrow(() -> new IllegalStateException("No SCHEDULED maintenance found for " + tailNumber + "."));
 
-        AircraftStatus previousStatus = aircraft.getStatus();
-        aircraft.setStatus(AircraftStatus.ACTIVE);
+        // State Pattern: the aircraft's current state performs the return-to-service transition.
+        AircraftState previousState = aircraft.getState();
+        aircraft.completeMaintenance();
         if (!aircraftRepository.updateAircraft(aircraft)) {
             throw new IllegalStateException("Failed to update aircraft status in storage.");
         }
 
         record.markCompleted();
         if (!maintenanceRepository.update(record)) {
-            aircraft.setStatus(previousStatus);
+            aircraft.changeState(previousState);
             aircraftRepository.updateAircraft(aircraft);
             throw new IllegalStateException("Failed to update maintenance log. Aircraft status rolled back.");
         }

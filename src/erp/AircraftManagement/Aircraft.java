@@ -1,5 +1,14 @@
 package erp.AircraftManagement;
 
+import erp.AircraftManagement.state.AircraftState;
+import erp.AircraftManagement.state.GroundedPendingInspectionState;
+
+/**
+ * State Pattern: Context
+ * Holds its current AircraftState and delegates every status-dependent action to it.
+ * Services call startMaintenance(), completeMaintenance() and isAvailableForFlight()
+ * instead of checking AircraftStatus values themselves.
+ */
 public class Aircraft {
     private String tailNumber;
     private String manufacturer;
@@ -7,7 +16,7 @@ public class Aircraft {
     private String serialNumber;
     private int maxFlightRange;
     private int seatingCapacity;
-    private AircraftStatus status;
+    private AircraftState state;
 
     public Aircraft(String tailNumber, String manufacturer, String model, String serialNumber, int maxFlightRange, int seatingCapacity) {
         this.tailNumber = tailNumber;
@@ -16,7 +25,7 @@ public class Aircraft {
         this.serialNumber = serialNumber;
         this.maxFlightRange = maxFlightRange;
         this.seatingCapacity = seatingCapacity;
-        this.status = AircraftStatus.GROUNDED_PENDING_INSPECTION;
+        this.state = new GroundedPendingInspectionState(this);
     }
 
     public String getTailNumber() {
@@ -35,9 +44,37 @@ public class Aircraft {
         return seatingCapacity;
     }
 
-    public AircraftStatus getStatus() { return status;}
+    public AircraftStatus getStatus() {
+        return state.getStatus();
+    }
 
-    public void setStatus(AircraftStatus status) {this.status = status;}
+    // ===================== STATE PATTERN =====================
+
+    public AircraftState getState() {
+        return state;
+    }
+
+    /** Switches to another state. Called by the states on a transition, and by services to roll back. */
+    public void changeState(AircraftState state) {
+        this.state = state;
+    }
+
+    /** Puts the aircraft into maintenance; throws IllegalStateException if its state forbids it. */
+    public void startMaintenance() {
+        state.startMaintenance();
+    }
+
+    /** Returns the aircraft to service after its maintenance is completed. */
+    public void completeMaintenance() {
+        state.completeMaintenance();
+    }
+
+    /** Whether the aircraft may be assigned to a flight. */
+    public boolean isAvailableForFlight() {
+        return state.isAvailableForFlight();
+    }
+
+    // ===================== FILE STORAGE =====================
 
     public static Aircraft fromFileRecord(String line) {
         String[] d = line.split(",", -1);
@@ -46,7 +83,8 @@ public class Aircraft {
         }
         Aircraft aircraft = new Aircraft(d[0], d[1], d[2], d[3],
                 Integer.parseInt(d[4].trim()), Integer.parseInt(d[5].trim()));
-        aircraft.setStatus(AircraftStatus.valueOf(d[6].trim()));
+        AircraftStatus savedStatus = AircraftStatus.valueOf(d[6].trim());
+        aircraft.changeState(AircraftState.forStatus(savedStatus, aircraft));
         return aircraft;
     }
 
@@ -58,7 +96,7 @@ public class Aircraft {
                 serialNumber,
                 String.valueOf(maxFlightRange),
                 String.valueOf(seatingCapacity),
-                status.name()
+                getStatus().name()
         );
     }
 }
